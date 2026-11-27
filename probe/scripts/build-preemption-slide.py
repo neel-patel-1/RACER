@@ -34,7 +34,7 @@ from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Inches, Pt
 
 SLIDES_DIRECTORY = Path.home() / "Rack-Runtime/Slides"
-TEMPLATE_DECK = SLIDES_DIRECTORY / "isca-2027/port-unconstrained-private-vs-shared.pptx"
+TEMPLATE_DECK = SLIDES_DIRECTORY / "isca-2027/old/port-unconstrained-private-vs-shared.pptx"
 OUTPUT_DECK = SLIDES_DIRECTORY / "racer-preemption-paths.pptx"
 TITLE_ONLY_LAYOUT_NAME = "Title Only"
 
