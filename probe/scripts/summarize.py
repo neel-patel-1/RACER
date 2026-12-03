@@ -14,7 +14,8 @@ Overhead table, one row for each filler and probed build:
   cost a probe      (median runtime - off median runtime) / probes a run
 
 Latency table, one row for each filler and build, from completion to the
-scheduler running again (latency = detect + switch):
+scheduler running again (latency = detect + switch); only when the run wrote
+latency.csv (not with OVERHEAD_ONLY=1):
   detect            completion to the probe point that saw it (or the end of
                     the filler)
   detect model      signal floor median + time a probe / 2: the wait for the
@@ -64,8 +65,6 @@ def main():
         sys.exit("usage: summarize.py <results dir of run-bench.sh>")
     results_dir = Path(sys.argv[1])
     overhead_rows = read_rows(results_dir / "overhead.csv")
-    latency_rows = read_rows(results_dir / "latency.csv")
-    signal_floor_median_ns = float(read_rows(results_dir / "signal-floor.csv")[0]["median_ns"])
 
     fillers = list(dict.fromkeys(filler_label(row) for row in overhead_rows))
     intervals = sorted({row["probe_interval"] for row in overhead_rows}, key=interval_order)
@@ -102,6 +101,10 @@ def main():
                   f"| {format_ns(time_a_probe_ns(filler, interval))} "
                   f"| {format_ns(cost_a_probe)} |")
 
+    if not (results_dir / "latency.csv").exists():  # an OVERHEAD_ONLY=1 run
+        return
+    latency_rows = read_rows(results_dir / "latency.csv")
+    signal_floor_median_ns = float(read_rows(results_dir / "signal-floor.csv")[0]["median_ns"])
     print()
     print(f"Signal floor median: {format_ns(signal_floor_median_ns)}")
     print()
