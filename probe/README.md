@@ -47,11 +47,17 @@ probe/scripts/summarize-qat.py results/qat
 One build directory holds one configuration. The third-party builds do not track the plugin: after a change
 to the pass, build into a new directory.
 
+`build.sh` also writes `build-info.txt` in the build directory: the RACER and
+third-party commits, the compiler and the sha256 of `preempt_bench`.
 `count-probes.sh` counts the call sites of `do_yield` in each library.
 `run-bench.sh` runs `preempt_bench` of each built configuration in the three
 modes and writes `overhead.csv` (`OVERHEAD_SWEEPS` sweeps over the builds,
 default 10), `latency.csv`, `samples-<build>.csv` (each latency run) and
 `signal-floor.csv`. The arguments after the output directory go to each run.
+With `OVERHEAD_ONLY=1` it writes only `overhead.csv`. It also writes
+`environment.txt`: the host, the clock of the filler core, the command, and
+the sha256 and `build-info.txt` of each build. It stops when the clock of the
+filler core is not fixed (see [Overhead](#overhead)).
 `summarize.py` joins these CSVs into the tables of [Results](#results).
 `run-qat-bench.sh` and `summarize-qat.py` do the same for the QAT modes, and
 `run-dsa-bench.sh` and `summarize-dsa.py` for the DSA modes.
@@ -227,44 +233,77 @@ each latency row.
 
 ### Overhead
 
-`run-bench.sh` defaults: 10 sweeps of 2000 runs, each sweep one process for
-each build. Overhead is the median of the sweep medians against `off`. Time a
-probe is runtime / probe points a run (the mean time between two probe
-points). Cost a probe is (runtime − `off` runtime) / probe points a run.
+Measured on 2026-12-02, with the clock of the filler core (CPUs 2 and 74)
+fixed at 2.2 GHz and `run-bench.sh` under `chrt -i 0` (SCHED_IDLE). 50 sweeps
+of 2000 runs, each sweep one process for each build. Overhead is the median of
+the sweep medians against `off`. The 95 % CI resamples the sweep medians: an
+overhead whose CI holds 0 is noise. Time a probe is runtime / probe points a
+run (the mean time between two probe points). Cost a probe is (runtime −
+`off` runtime) / probe points a run, or — when the CI holds 0.
 
-| Filler | Runtime (off) | Probes a run 0 / 200 | Time a probe 0 / 200 | Overhead 0 / 200 | Cost a probe 0 / 200 |
-|---|---|---|---|---|---|
-| `deserialize` | 4.05 µs | 12 / 6 | 338 / 678 ns | +0.1 / +0.4 % | 0.2 / 2.5 ns |
-| `decrypt` | 7.25 µs | 5 / 1 | 1.45 / 7.27 µs | +0.1 / +0.2 % | — |
-| `decrypt-chunked` | 7.82 µs | 21 / 17 | 373 / 461 ns | +0.2 / +0.2 % | 0.8 / 1.0 ns |
-| `matmul` | 1.29 ms | 202,652 / 58,769 | 6.6 / 22 ns | +3.7 / −0.6 % | 0.2 / −0.1 ns |
-| `histogram` | 37.3 µs | 21,827 / 3,119 | 2.1 / 11 ns | +21.2 / −11.3 % | 0.4 / — |
-| `dotproduct` | 29.8 µs | 2,048 / 410 | 15 / 73 ns | +0.0 / +0.0 % | 0.0 / 0.0 ns |
-| `gather` | 9.57 µs | 2,048 / 1,024 | 5.0 / 10 ns | +6.3 / +7.5 % | 0.3 / 0.7 ns |
-| `scatter-update` | 11.7 µs | 2,048 / 1,024 | 5.9 / 12 ns | +2.9 / +1.9 % | 0.2 / 0.2 ns |
-| `hash` | 15.0 µs | 1,035 / 349 | 15 / 43 ns | +0.1 / +0.1 % | 0.0 / 0.0 ns |
-| `sequential-writer` | 972 ns | 1,024 / 32 | 1.1 / 30 ns | +13.6 / +0.3 % | 0.1 / 0.1 ns |
-| `decrypt`, portable-c | 2.90 ms | 549,002 / 155,686 | 5.5 / 19 ns | +4.2 / −0.6 % | 0.2 / −0.1 ns |
-| `decrypt-chunked`, portable-c | 2.91 ms | 549,018 / 155,702 | 5.5 / 19 ns | +4.2 / −0.6 % | 0.2 / −0.1 ns |
+| Filler | Runtime (off) | Probes a run 0 / 200 | Time a probe 0 / 200 | Overhead 0 / 200 | 95 % CI 0 / 200 | Cost a probe 0 / 200 |
+|---|---|---|---|---|---|---|
+| `deserialize` | 3.92 µs | 12 / 6 | 327 ns / 655 ns | +0.1 / +0.1 % | +0.1 to +0.2 / +0.1 to +0.1 % | 0.4 ns / 0.5 ns |
+| `serialize` | 2.07 µs | 10 / 3 | 208 ns / 694 ns | +0.5 / +0.5 % | +0.3 to +0.6 / +0.3 to +0.6 % | 1.1 ns / 3.2 ns |
+| `decrypt` | 6.75 µs | 5 / 1 | 1.35 µs / 6.75 µs | 0.0 / 0.0 % | 0.0 to +0.1 / 0.0 to 0.0 % | 0.5 ns / — |
+| `decrypt-chunked` | 7.02 µs | 21 / 17 | 335 ns / 413 ns | +0.1 / +0.1 % | 0.0 to +0.2 / 0.0 to +0.2 % | 0.3 ns / 0.3 ns |
+| `matmul` | 1.15 ms | 202,652 / 58,769 | 5.6 ns / 19 ns | −1.7 / −2.7 % | −1.7 to −1.7 / −2.8 to −2.7 % | −0.1 ns / −0.5 ns |
+| `histogram` | 32.2 µs | 21,827 / 3,119 | 1.5 ns / 10 ns | −1.4 / 0.0 % | −4.3 to +0.7 / −5.0 to +4.6 % | — / — |
+| `dotproduct` | 29.8 µs | 2,048 / 410 | 15 ns / 73 ns | 0.0 / 0.0 % | 0.0 to 0.0 / 0.0 to 0.0 % | 0.0 ns / 0.0 ns |
+| `gather` | 8.54 µs | 2,048 / 1,024 | 4.4 ns / 8.6 ns | +5.0 / +3.6 % | +5.0 to +5.0 / +3.6 to +3.6 % | 0.2 ns / 0.3 ns |
+| `scatter-update` | 10.8 µs | 2,048 / 1,024 | 5.3 ns / 11 ns | +0.3 / +0.2 % | +0.2 to +0.5 / +0.1 to +0.4 % | 0.0 ns / 0.0 ns |
+| `hash` | 15.0 µs | 1,035 / 349 | 14 ns / 43 ns | +0.1 / 0.0 % | +0.1 to +0.1 / 0.0 to +0.1 % | 0.0 ns / 0.0 ns |
+| `sequential-writer` | 935 ns | 1,024 / 32 | 1.0 ns / 29 ns | +11.0 / +0.2 % | +10.9 to +11.4 / +0.1 to +0.4 % | 0.1 ns / 0.1 ns |
+| `decrypt`, portable-c | 2.81 ms | 549,002 / 155,686 | 5.1 ns / 18 ns | 0.0 / 0.0 % | 0.0 to 0.0 / 0.0 to 0.0 % | 0.0 ns / 0.0 ns |
+| `decrypt-chunked`, portable-c | 2.81 ms | 549,018 / 155,702 | 5.1 ns / 18 ns | 0.0 / 0.0 % | 0.0 to 0.0 / 0.0 to 0.0 % | 0.0 ns / 0.0 ns |
 
-- Where the probe count is large enough to measure the cost, a probe point
-  costs 0.1 ns to 0.7 ns: its three instructions run in parallel with the
-  loop work. The overhead is about
-  cost a probe / time a probe, so it is large only where the probe points are
-  dense: `sequential-writer` and `histogram` at interval 0 (1-2 ns between
-  probe points). At interval 200 there are at least 10 ns between probe
-  points and the overhead is at most 2 %, except `gather`.
-- `gather` is slower at 200 than at 0: the unrolled vector loop is about 2.4
-  times the size of the `off` loop. The cause is not studied yet.
-- `histogram` in the `off` build changes between processes (median 32.6 µs to
-  40.4 µs in 30 processes of 2000 runs), so its overhead at 200 is noise. At
-  0 the slowest of 30 processes of `off` (40.4 µs) is faster than the fastest
-  of interval 0 (44.5 µs).
-- `decrypt-chunked` is bimodal in one process (p10 6.5 µs, median 7.8 µs).
+- At interval 200 the overhead is at most +0.5 %, except `gather` (+3.6 %).
+- Where a run executes at least 1,000 probe points, a probe point costs at
+  most 0.3 ns: its three instructions run in parallel with the loop work. The
+  overhead is about cost a probe / time a probe, so it is large only where the
+  probe points are dense: `sequential-writer` at interval 0 has 1.0 ns between
+  probe points and +11.0 %.
+- `gather` is 5.0 % slower at interval 0 and 3.6 % slower at 200. The cause is
+  not studied yet.
+- `matmul` is 1.7 % faster at interval 0 and 2.7 % faster at 200. The cause is
+  not studied yet.
+- `histogram` changes between processes also with the clock fixed (`off`:
+  30.3 µs to 38.6 µs in 50 processes), from the pages that its buffers get.
+  Its CI holds 0 at both intervals. In `serialize`, `decrypt-chunked` and
+  `gather`, a few processes are slower; the median does not change with them.
+- `decrypt-chunked` is bimodal in one process (p10 5.6 µs, median 7.0 µs).
   With 200 runs, the median of some processes is in the fast mode; the old
   default of 200 runs gave a false +16 %.
-- `decrypt` (native) executes no probe point in its assembly, so ±0.2 % is
-  noise.
+- `decrypt` (native) executes no probe point in its assembly.
+
+#### Regenerate the overhead table
+
+From `probe/`, build on a host with clang-17 (emerald-01), at the RACER commit
+that `environment.txt` names:
+
+```sh
+scripts/build.sh off && scripts/build.sh 0 && scripts/build.sh 200
+```
+
+Copy `scripts/`, `build/*/workloads/preempt_bench` and
+`build/*/build-info.txt` to the run host (emerald-02). Fix the clock of the
+filler core, run, then set the governor back:
+
+```sh
+sudo cpupower -c 2,74 frequency-set -g userspace
+sudo cpupower -c 2,74 frequency-set -f 2200MHz
+chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/run-bench.sh results/native --size 65536 --cpu 2
+chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/run-bench.sh results/portable-c --size 65536 --cpu 2 \
+  --ipp-code-path portable-c --filler decrypt --filler decrypt-chunked
+sudo cpupower -c 2,74 frequency-set -g ondemand
+scripts/summarize.py results/native
+scripts/summarize.py results/portable-c
+```
+
+The native run takes 11 min and the portable-c run 30 min. Each results
+directory gets `environment.txt`: the clock, the command, and for each build
+the RACER and third-party commits, the compiler and the sha256 of the binary
+that ran.
 
 ### Latency
 
@@ -305,7 +344,7 @@ probe points are evenly spaced in time.
 `serialize` and `deserialize` at four sizes of the `bytes` value, with the
 filler on CPU 38 and the accelerator thread on CPU 40 (second socket: jobs of
 another user ran on cores 7-14 of the first socket). Signal floor 192-193 ns.
-10 sweeps of 2000 runs, as in the overhead table.
+10 sweeps of 2000 runs.
 
 | Value | Filler | Runtime (off) | Off spread | Probes a run 0 / 200 | Overhead 0 / 200 | Yields 0 / 200 | Latency median 0 / 200 / off |
 |---|---|---|---|---|---|---|---|
