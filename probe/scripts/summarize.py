@@ -6,8 +6,11 @@
 Overhead table, one row for each filler and probed build:
   overhead          median runtime of the build / median runtime of off - 1;
                     each median is the median of the sweep medians
+  overhead 95 % CI  bootstrap interval of the overhead: the sweep medians of
+                    the build and of off are resampled with replacement; an
+                    overhead whose interval holds 0 is noise
   off spread        (largest - smallest) / median of the sweep medians of off:
-                    an overhead inside this spread is noise
+                    how much one process of off differs from another
   probes a run      probe points that one run executes
   time a probe      median runtime / probes a run: the mean time between two
                     probe points
@@ -24,6 +27,7 @@ latency.csv (not with OVERHEAD_ONLY=1):
 """
 import csv
 import math
+import random
 import statistics
 import sys
 from pathlib import Path
@@ -60,6 +64,16 @@ def interval_order(interval):
     return -1 if interval == "off" else int(interval)
 
 
+def overhead_confidence_interval(build_sweeps_ns, off_sweeps_ns, resamples=10000):
+    """The 2.5 and 97.5 percentiles of the overhead over bootstrap resamples."""
+    generator = random.Random(0)  # the same interval on each run of the script
+    overheads = sorted(
+        statistics.median(generator.choices(build_sweeps_ns, k=len(build_sweeps_ns)))
+        / statistics.median(generator.choices(off_sweeps_ns, k=len(off_sweeps_ns))) - 1
+        for _ in range(resamples))
+    return overheads[int(0.025 * resamples)], overheads[int(0.975 * resamples) - 1]
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: summarize.py <results dir of run-bench.sh>")
@@ -83,9 +97,9 @@ def main():
         probes = probes_a_run[(filler, interval)]
         return median_runtime_ns[(filler, interval)] / probes if probes else None
 
-    print("| Filler | Off runtime | Off spread | Interval | Overhead | Probes a run "
-          "| Time a probe | Cost a probe |")
-    print("|---|---|---|---|---|---|---|---|")
+    print("| Filler | Off runtime | Off spread | Interval | Overhead | Overhead 95 % CI "
+          "| Probes a run | Time a probe | Cost a probe |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for filler in fillers:
         off_ns = median_runtime_ns[(filler, "off")]
         off_sweeps_ns = sweep_medians_ns[(filler, "off")]
@@ -96,8 +110,10 @@ def main():
             key = (filler, interval)
             probes = probes_a_run[key]
             cost_a_probe = (median_runtime_ns[key] - off_ns) / probes if probes else None
+            low, high = overhead_confidence_interval(sweep_medians_ns[key], off_sweeps_ns)
             print(f"| {filler} | {format_ns(off_ns)} | {off_spread:.1%} | {interval} "
-                  f"| {median_runtime_ns[key] / off_ns - 1:+.1%} | {probes:,} "
+                  f"| {median_runtime_ns[key] / off_ns - 1:+.1%} | {low:+.1%} to {high:+.1%} "
+                  f"| {probes:,} "
                   f"| {format_ns(time_a_probe_ns(filler, interval))} "
                   f"| {format_ns(cost_a_probe)} |")
 
