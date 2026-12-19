@@ -27,7 +27,8 @@ plugin with the new pass manager. It keeps the symbol names and the
 | `CMakeLists.txt` | the superbuild: abseil, protobuf, ipp-crypto, workloads |
 | `workloads/` | `racer_kernels`, `racer_router_proto`, `aes_gcm_chunked`, `preempt_bench` |
 | `test/pass/*.ll` | `opt` tests of the pass, run by `ctest` |
-| `scripts/` | `build.sh`, `count-probes.sh`, `run-bench.sh`, `summarize.py`, `run-qat-bench.sh`, `summarize-qat.py`, `run-dsa-bench.sh`, `summarize-dsa.py`, `build-preemption-slide.py` |
+| `scripts/` | `build.sh`, `count-probes.sh`, `run-qat-bench.sh`, `summarize-qat.py`, `run-dsa-bench.sh`, `summarize-dsa.py`, `build-preemption-slide.py` |
+| `../scripts/fig6/` | `run.sh` and `parse.py`: the overhead, latency and signal-floor runs with the emulated accelerator (Fig. 6 of the paper compares Yield and Preempt) |
 
 ## Usage
 
@@ -38,8 +39,8 @@ probe/scripts/build.sh 200   # probe about every 200 IR instructions -> build/in
 probe/scripts/build.sh 0     # probe every loop iteration             -> build/interval-0
 probe/scripts/build.sh off   # same libraries, no probes (baseline)   -> build/off
 probe/scripts/count-probes.sh probe/build/interval-200
-probe/scripts/run-bench.sh results/today --cpu 2 --accelerator-cpu 4
-probe/scripts/summarize.py results/today
+scripts/fig6/run.sh results/today --cpu 2 --accelerator-cpu 4
+scripts/fig6/parse.py results/today
 probe/scripts/run-qat-bench.sh results/qat 38 110 --size 1048576   # filler CPU, observer CPU
 probe/scripts/summarize-qat.py results/qat
 ```
@@ -50,7 +51,7 @@ to the pass, build into a new directory.
 `build.sh` also writes `build-info.txt` in the build directory: the RACER and
 third-party commits, the compiler and the sha256 of `preempt_bench`.
 `count-probes.sh` counts the call sites of `do_yield` in each library.
-`run-bench.sh` runs `preempt_bench` of each built configuration in the three
+`scripts/fig6/run.sh` runs `preempt_bench` of each built configuration in the three
 modes and writes `overhead.csv` (`OVERHEAD_SWEEPS` sweeps over the builds,
 default 10), `latency.csv`, `samples-<build>.csv` (each latency run) and
 `signal-floor.csv`. The arguments after the output directory go to each run.
@@ -58,7 +59,7 @@ With `OVERHEAD_ONLY=1` it writes only `overhead.csv`. It also writes
 `environment.txt`: the host, the clock of the filler core, the command, and
 the sha256 and `build-info.txt` of each build. It stops when the clock of the
 filler core is not fixed (see [Overhead](#overhead)).
-`summarize.py` joins these CSVs into the tables of [Results](#results).
+`scripts/fig6/parse.py` joins these CSVs into the tables of [Results](#results).
 `run-qat-bench.sh` and `summarize-qat.py` do the same for the QAT modes, and
 `run-dsa-bench.sh` and `summarize-dsa.py` for the DSA modes.
 `build-preemption-slide.py` draws one slide (python-pptx) from the medians of
@@ -234,7 +235,7 @@ each latency row.
 ### Overhead
 
 Measured on 2026-12-02, with the clock of the filler core (CPUs 2 and 74)
-fixed at 2.2 GHz and `run-bench.sh` under `chrt -i 0` (SCHED_IDLE). 50 sweeps
+fixed at 2.2 GHz and `scripts/fig6/run.sh` under `chrt -i 0` (SCHED_IDLE). 50 sweeps
 of 2000 runs, each sweep one process for each build. Overhead is the median of
 the sweep medians against `off`. The 95 % CI resamples the sweep medians: an
 overhead whose CI holds 0 is noise. Time a probe is runtime / probe points a
@@ -278,26 +279,26 @@ run (the mean time between two probe points). Cost a probe is (runtime −
 
 #### Regenerate the overhead table
 
-From `probe/`, build on a host with clang-17 (emerald-01), at the RACER commit
+From the root of the repo, build on a host with clang-17 (emerald-01), at the RACER commit
 that `environment.txt` names:
 
 ```sh
-scripts/build.sh off && scripts/build.sh 0 && scripts/build.sh 200
+probe/scripts/build.sh off && probe/scripts/build.sh 0 && probe/scripts/build.sh 200
 ```
 
-Copy `scripts/`, `build/*/workloads/preempt_bench` and
-`build/*/build-info.txt` to the run host (emerald-02). Fix the clock of the
+Copy `scripts/fig6/`, `probe/build/*/workloads/preempt_bench` and
+`probe/build/*/build-info.txt` to the run host (emerald-02), with the same paths. Fix the clock of the
 filler core, run, then set the governor back:
 
 ```sh
 sudo cpupower -c 2,74 frequency-set -g userspace
 sudo cpupower -c 2,74 frequency-set -f 2200MHz
-chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/run-bench.sh results/native --size 65536 --cpu 2
-chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/run-bench.sh results/portable-c --size 65536 --cpu 2 \
+chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/fig6/run.sh results/native --size 65536 --cpu 2
+chrt -i 0 env OVERHEAD_SWEEPS=50 OVERHEAD_ONLY=1 scripts/fig6/run.sh results/portable-c --size 65536 --cpu 2 \
   --ipp-code-path portable-c --filler decrypt --filler decrypt-chunked
 sudo cpupower -c 2,74 frequency-set -g ondemand
-scripts/summarize.py results/native
-scripts/summarize.py results/portable-c
+scripts/fig6/parse.py results/native
+scripts/fig6/parse.py results/portable-c
 ```
 
 The native run takes 11 min and the portable-c run 30 min. Each results

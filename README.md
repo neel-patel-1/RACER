@@ -20,3 +20,5 @@ echo 10 | sudo tee /sys/devices/system/node/node2/hugepages/hugepages-1048576kB/
 ```
 
 `scripts/fig*` directories reproduce the figures from [RACER: Avoiding End-to-End Slowdowns in Accelerated Chip Multi-Processors]()
+
+`scripts/fig6` does not reproduce Fig. 6. It measures the cost and the latency of the probe points that the Preempt mode of Fig. 6 uses. See `scripts/fig6/README.md`.

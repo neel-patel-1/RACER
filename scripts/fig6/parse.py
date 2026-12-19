@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Joins the CSVs of run-bench.sh into two Markdown tables.
+"""Joins the CSVs of scripts/fig6/run.sh into two Markdown tables.
 
-  scripts/summarize.py results/2026-11-15
+  scripts/fig6/parse.py logs/fig6/2026-11-15
 
 Overhead table, one row for each filler and probed build:
   overhead          median runtime of the build / median runtime of off - 1;
@@ -76,7 +76,7 @@ def overhead_confidence_interval(build_sweeps_ns, off_sweeps_ns, resamples=10000
 
 def main():
     if len(sys.argv) != 2:
-        sys.exit("usage: summarize.py <results dir of run-bench.sh>")
+        sys.exit("usage: scripts/fig6/parse.py <results dir of scripts/fig6/run.sh>")
     results_dir = Path(sys.argv[1])
     overhead_rows = read_rows(results_dir / "overhead.csv")
 

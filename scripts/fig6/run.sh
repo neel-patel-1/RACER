@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Runs preempt_bench of each built configuration (build/off and
-# build/interval-*) and writes one CSV for each mode:
+# Runs preempt_bench of each built configuration (probe/build/off and
+# probe/build/interval-*) and writes one CSV for each mode:
 #   overhead.csv      OVERHEAD_SWEEPS sweeps over the builds (default 10), one
 #                     after the other, so that a slow period of the host falls
-#                     on all builds; summarize.py takes the median of the sweeps
+#                     on all builds; parse.py takes the median of the sweeps
 #   latency.csv       one sweep over the builds; samples-<build>.csv holds
 #                     each run of the build
 #   signal-floor.csv  one run; the floor does not depend on the probes
 #   environment.txt   the host, the clock of the filler CPU, the command, and
 #                     the sha256 and build-info.txt of each build
-#   scripts/run-bench.sh results/2026-11-15 --size 65536 --cpu 2 --accelerator-cpu 4
-#   scripts/summarize.py results/2026-11-15
+# Build the configurations with probe/scripts/build.sh first. From the root of
+# the repo:
+#   scripts/fig6/run.sh logs/fig6/2026-11-15 --size 65536 --cpu 2 --accelerator-cpu 4
+#   scripts/fig6/parse.py logs/fig6/2026-11-15
 # OVERHEAD_ONLY=1 writes only overhead.csv and environment.txt.
 # The arguments after the output directory go to every preempt_bench run.
 # The filler and accelerator CPUs must be idle: on a loaded host the OS takes
@@ -21,11 +23,11 @@
 #   sudo cpupower -c 2,74 frequency-set -g userspace
 #   sudo cpupower -c 2,74 frequency-set -f 2200MHz
 set -euo pipefail
-output_dir=${1:?usage: run-bench.sh <output dir> [preempt_bench options]}
+output_dir=${1:?usage: scripts/fig6/run.sh <output dir> [preempt_bench options]}
 shift
 overhead_sweeps=${OVERHEAD_SWEEPS:-10}
 overhead_only=${OVERHEAD_ONLY:-0}
-probe_dir=$(cd "$(dirname "$0")/.." && pwd)
+probe_dir=$(cd "$(dirname "$0")/../../probe" && pwd)
 
 # The CPUs of a sysfs CPU list such as "2,74" or "0-3", one a line.
 expand_cpu_list() {
@@ -59,7 +61,7 @@ for build_dir in "$probe_dir"/build/off "$probe_dir"/build/interval-*; do
   [ -x "$build_dir/workloads/preempt_bench" ] && benches+=("$build_dir/workloads/preempt_bench")
 done
 if [ ${#benches[@]} -eq 0 ]; then
-  echo "no built preempt_bench under $probe_dir/build; run scripts/build.sh first" >&2
+  echo "no built preempt_bench under $probe_dir/build; run probe/scripts/build.sh first" >&2
   exit 1
 fi
 
